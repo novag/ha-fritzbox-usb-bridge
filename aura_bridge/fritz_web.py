@@ -111,7 +111,20 @@ class FritzWeb:
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             text = r.read().decode("utf-8", "replace")
-        return json.loads(text) if text.strip() else None
+        answer = json.loads(text) if text.strip() else None
+        # Some FRITZ!OS 7.x boxes report a REST error inside an HTTP 200 response.
+        errors = answer.get("errors") if isinstance(answer, dict) else None
+        if errors:
+            error = errors[0] if isinstance(errors, list) else None
+            ext = error.get("extensions") if isinstance(error, dict) else None
+            status = ext.get("httpStatusCode") if isinstance(ext, dict) else None
+            if type(status) is not int or not 400 <= status <= 599:
+                raise RuntimeError("FRITZ!Box REST API returned an error without a valid HTTP status")
+            reason = ext.get("code")
+            if not isinstance(reason, str) or not reason:
+                reason = "FRITZ!Box REST API error"
+            raise urllib.error.HTTPError(req.full_url, status, reason, {}, None)
+        return answer
 
     def _legacy_aura(self, fields=None):
         """Read or apply the complete legacy USB-Fernanschluss form."""

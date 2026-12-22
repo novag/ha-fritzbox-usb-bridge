@@ -71,6 +71,74 @@ class FritzWebAura(unittest.TestCase):
         response.__enter__.return_value.read.return_value = json.dumps(data).encode()
         return response
 
+    @staticmethod
+    def rest_error(status):
+        return {"errors": [{"message": "Internal Server Error (ERR_NOT_FOUND)",
+                            "extensions": {"httpStatusCode": status, "code": "Not Found"}}]}
+
+    def test_http_200_with_embedded_404_selects_legacy(self):
+        # Reproduces the FRITZ!Box 7580 / FRITZ!OS 7.30 response.
+        with mock.patch("fritz_web.urllib.request.urlopen", side_effect=[
+            self.json_response(self.rest_error(404)), self.response(self.fields),
+        ]) as urlopen:
+            self.assertEqual(self.web.get_aura(), self.fields)
+        self.assertEqual(self.web._aura_backend, "legacy")
+        rest, legacy = urlopen.call_args_list
+        self.assertEqual(rest.args[0].full_url, "http://192.0.2.1/api/v0/generic/aura")
+        self.assertEqual(rest.args[0].get_method(), "GET")
+        self.assertEqual(legacy.args[0], "http://192.0.2.1/data.lua")
+        self.assertNotIn("apply", urllib.parse.parse_qs(legacy.kwargs["data"].decode()))
+
+    def test_embedded_http_errors_respect_fallback_status_codes(self):
+        for status in (400, 401, 403, 500):
+            with self.subTest(status=status):
+                self.web._aura_backend = None
+                with mock.patch("fritz_web.urllib.request.urlopen",
+                                return_value=self.json_response(self.rest_error(status))), \
+                        mock.patch.object(self.web, "_legacy_aura", return_value=self.fields) as legacy:
+                    if status == 400:
+                        self.assertEqual(self.web.get_aura(), self.fields)
+                        legacy.assert_called_once_with()
+                    else:
+                        with self.assertRaises(urllib.error.HTTPError) as cm:
+                            self.web.get_aura()
+                        self.assertEqual(cm.exception.code, status)
+                        legacy.assert_not_called()
+                        self.assertIsNone(self.web._aura_backend)
+
+    def test_rest_write_with_embedded_error_is_not_reported_as_success(self):
+        self.web._aura_backend = "rest"
+        with mock.patch("fritz_web.urllib.request.urlopen",
+                        return_value=self.json_response(self.rest_error(404))) as urlopen, \
+                mock.patch.object(self.web, "_legacy_aura") as legacy:
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                self.web.set_aura(enabled=0)
+        self.assertEqual(cm.exception.code, 404)
+        self.assertEqual(urlopen.call_args.args[0].get_method(), "PUT")
+        legacy.assert_not_called()
+
+    def test_rest_error_without_valid_status_fails_closed(self):
+        malformed = [{"errors": [{}]}, {"errors": ["not an object"]},
+                     {"errors": {"unexpected": True}}, self.rest_error("404"),
+                     self.rest_error(200), self.rest_error(None)]
+        for response in malformed:
+            with self.subTest(response=response):
+                with mock.patch("fritz_web.urllib.request.urlopen",
+                                return_value=self.json_response(response)), \
+                        mock.patch.object(self.web, "_legacy_aura") as legacy:
+                    with self.assertRaisesRegex(RuntimeError, "without a valid HTTP status"):
+                        self.web.get_aura()
+                    legacy.assert_not_called()
+                    self.assertIsNone(self.web._aura_backend)
+
+    def test_successful_rest_response_with_empty_errors_is_unchanged(self):
+        ok = dict(self.fields, errors=[])
+        with mock.patch("fritz_web.urllib.request.urlopen", return_value=self.json_response(ok)), \
+                mock.patch.object(self.web, "_legacy_aura") as legacy:
+            self.assertEqual(self.web.get_aura(), ok)
+        self.assertEqual(self.web._aura_backend, "rest")
+        legacy.assert_not_called()
+
     def test_legacy_roundtrip_preserves_printer_storage_and_other_flags(self):
         off = dict(self.fields, enabled="0")
         with mock.patch.object(self.web, "api", side_effect=self.http_error(400)), \
