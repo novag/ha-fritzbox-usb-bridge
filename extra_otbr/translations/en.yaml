@@ -13,6 +13,11 @@ configuration:
         description: >-
           The radio's address as host:port, e.g. 127.0.0.1:6640 for a radio the FRITZ!Box USB Bridge
           serves there.
+      router_name:
+        name: Router name
+        description: >-
+          Optional: the border router's name on Home Assistant's Thread page, e.g. Garden house. At
+          most 51 bytes. OpenThread adds # and four hex digits.
   firewall:
     name: Firewall
     description: >-

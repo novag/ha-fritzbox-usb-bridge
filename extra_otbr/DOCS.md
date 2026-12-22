@@ -38,6 +38,17 @@ INFO extra-otbr.thread-2: [N] Mle-----------: Role detached -> router
 
 Home Assistant names every entry *OpenThread Border Router*, the official app's too. Rename them to tell them apart.
 
+On the Thread page (*Settings → Devices & services → Thread → Configure*), each border router is called *Home Assistant OpenThread Border Router*, followed by `#` and four hex digits. To give one of this app's border routers a name of its own there, set its `router_name`:
+
+```yaml
+radios:
+  - name: thread-2
+    network_device: 127.0.0.1:6640
+    router_name: Garden house
+```
+
+The border router then shows up as *Garden house #1A2B*. The official app has no such option, so its border router keeps the default name.
+
 ## Removing a radio
 
 Remove the device in the bridge's web UI, or remove its entry under *Radios* and restart the app. At its next start, the app removes that border router's entry from Home Assistant and deletes its data.
@@ -46,7 +57,7 @@ Remove the device in the bridge's web UI, or remove its entry under *Radios* and
 
 | Option | Meaning |
 |---|---|
-| `radios` | One entry per radio. `name`: a short name, with lowercase letters, digits, `-` and `_`, at most 24 characters. `network_device`: the radio's address as host:port, for example `127.0.0.1:6640`. A radio keeps its Thread interface and REST port across restarts, by name. |
+| `radios` | One entry per radio. `name`: a short name, with lowercase letters, digits, `-` and `_`, at most 24 characters. `network_device`: the radio's address as host:port, for example `127.0.0.1:6640`. `router_name` (optional): the border router's name on the Thread page, at most 51 bytes. A radio keeps its Thread interface and REST port across restarts, by name. |
 | `firewall` | On by default. As in the official app: from outside the Thread network, unicast traffic reaches only the Thread network's own addresses. |
 | `otbr_log_level` | The log level of each border router. Default `notice`. |
 | `backbone_interface` | The network interface the border routers use, for example `end0` or `eth0`. Leave it empty for the host's primary interface, which the official app uses too. |

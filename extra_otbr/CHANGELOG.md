@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `router_name` names a radio's border router on Home Assistant's Thread page, for example *Garden house #1A2B* instead of *Home Assistant OpenThread Border Router #1A2B*.
+
 ## 1.0.0
 
 First release, built on the official OpenThread Border Router app 3.5.0.

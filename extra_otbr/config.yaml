@@ -38,6 +38,7 @@ schema:
   radios:
     - name: match(^[a-z0-9_-]{1,24}$)
       network_device: str
+      router_name: str?
   firewall: bool
   otbr_log_level: list(debug|info|notice|warning|error|critical|alert|emergency)
   backbone_interface: str?

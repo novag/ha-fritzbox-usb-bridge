@@ -32,6 +32,19 @@ class Radios(unittest.TestCase):
         self.assertEqual(ok[0]["network_device"], "127.0.0.1:6640")
         self.assertEqual(len(problems), 4)
 
+    def test_router_name(self):
+        ok, problems = X.check_radios([
+            radio("a", "h:1", router_name="  Garden   house "),
+            radio("b", "h:2", router_name="x" * 52),            # longer than OpenThread takes
+            radio("c", "h:3"),
+            radio("d", "h:4", router_name="\u00e4" * 25),        # 50 bytes in UTF-8
+        ])
+        self.assertEqual([r["router_name"] for r in ok], ["Garden house", "", "", "\u00e4" * 25])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("default name", problems[0])
+        insts, _, _ = X.plan(ok, {}, lambda p: True)
+        self.assertEqual([i.router_name for i in insts], ["Garden house", "", "", "\u00e4" * 25])
+
     def test_names_as_the_bridges(self):
         # Every device name the bridge accepts is a valid radio name here, in the schema too.
         import re
@@ -131,6 +144,21 @@ class Radios(unittest.TestCase):
                         b"[W] BbrManager----: Start Backbone TMF agent: Failed\n"))
         self.assertEqual(sent[-1], ("bbr", "disable"))
         self.assertEqual(sent[0], ("trel", "enable"))
+
+    def test_router_name_is_set(self):
+        ctx = X.Context(None, "end0", "172.30.32.1", "h", "homeassistant", "notice", True, {})
+        sent = []
+
+        async def ot_ctl(*args):
+            sent.append(args)
+            return True, ["Done"]
+        for name, expected in (("Garden house", True), ("", False)):
+            sent.clear()
+            r = X.Radio(X.Instance("t", 1, 8082, "h:1", name), ctx)
+            r.ot_ctl, r.no_backbone = ot_ctl, False
+            asyncio.run(r.configure())
+            names = [c[2] for c in sent if c[:2] == ("ba", "servicebasename")]
+            self.assertEqual(names, ["Garden house"] if expected else [])
 
     def test_mdns_hostname(self):
         self.assertEqual(X.mdns_hostname("homeassistant", "thread_2"), "homeassistant-otbr-thread-2")

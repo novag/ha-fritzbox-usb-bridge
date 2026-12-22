@@ -576,8 +576,9 @@ class WebUI:
                 raise HttpError(400, f"The Extra Thread Border Routers app already has a radio "
                                      f"{o.get('name')} at {o.get('network_device')}. Enter another "
                                      f"{'name' if same_name else 'address'} under Advanced settings.")
-        new = [o for o in radios if o.get("name") != r["name"]] + [r]
-        return dict(opts, radios=new), new != radios
+        if any(o.get("name") == r["name"] for o in radios):
+            return opts, False          # already there, with whatever else it has (router_name)
+        return dict(opts, radios=radios + [r]), True
 
     async def remove_radio(self, slug, d):
         """Take device d's radio out of the extra app's options. Returns why that failed, or ""."""

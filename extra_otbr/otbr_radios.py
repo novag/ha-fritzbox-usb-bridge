@@ -60,6 +60,9 @@ LOG_LEVELS = {"emergency": 0, "alert": 1, "critical": 2, "error": 3, "warning": 
               "debug": 7}
 NAME = re.compile(r"^[a-z0-9_-]{1,24}$")           # as the bridge's device names
 ADDRESS = re.compile(r"^\[?[A-Za-z0-9.:-]+\]?:\d{1,5}$")
+# The border router's name on Home Assistant's Thread page: OpenThread adds " #" and the last four hex
+# digits of the router's address, and takes at most this many bytes (UTF-8) in front of them.
+ROUTER_NAME_MAX = 51
 
 
 # ---------- planning (pure, tested) ----------
@@ -67,8 +70,9 @@ ADDRESS = re.compile(r"^\[?[A-Za-z0-9.:-]+\]?:\d{1,5}$")
 class Instance:
     """One radio's border router. n numbers its interface, firewall chains and ipsets."""
 
-    def __init__(self, name, n, port, network_device):
+    def __init__(self, name, n, port, network_device, router_name=""):
         self.name, self.n, self.port, self.network_device = name, n, port, network_device
+        self.router_name = router_name
 
     ifname = property(lambda self: f"wpan{self.n}")
     pty = property(lambda self: f"/tmp/ttyOTBR{self.n}")
@@ -85,22 +89,30 @@ class Instance:
 
 
 def check_radios(radios):
-    """(usable radios, problems): entries with a bad or repeated name or address are left out."""
+    """(usable radios, problems): entries with a bad or repeated name or address are left out. A
+    router_name that is too long is left out alone: that border router keeps OpenThread's name."""
     ok, problems, names, addresses = [], [], set(), set()
     for r in radios:
         name, address = str(r.get("name") or ""), str(r.get("network_device") or "").strip()
+        router_name = " ".join(str(r.get("router_name") or "").split())
         if not NAME.match(name):
-            problems.append(f"radio {name!r}: the name may use a-z, 0-9, _ and -, at most 24 characters")
+            problems.append(f"radio {name!r}: the name may use a-z, 0-9, _ and -, at most 24 characters; "
+                            "radio left out")
         elif name in names:
-            problems.append(f"radio {name!r} is listed twice")
+            problems.append(f"radio {name!r} is listed twice; radio left out")
         elif not ADDRESS.match(address):
-            problems.append(f"radio {name}: network_device must be host:port, for example 127.0.0.1:6640")
+            problems.append(f"radio {name}: network_device must be host:port, for example 127.0.0.1:6640; "
+                            "radio left out")
         elif address in addresses:
-            problems.append(f"radio {name}: {address} is already used by another radio")
+            problems.append(f"radio {name}: {address} is already used by another radio; radio left out")
         else:
+            if len(router_name.encode()) > ROUTER_NAME_MAX:
+                problems.append(f"radio {name}: router_name is longer than {ROUTER_NAME_MAX} bytes; the border "
+                                "router keeps its default name")
+                router_name = ""
             names.add(name)
             addresses.add(address)
-            ok.append(dict(r, network_device=address))
+            ok.append(dict(r, network_device=address, router_name=router_name))
     return ok, problems
 
 
@@ -124,7 +136,7 @@ def plan(radios, state, port_free):
             s["port"] = next(p for p in range(FIRST_PORT, 65536) if p not in used_ports and port_free(p))
             used_ports.add(s["port"])
         new_state[r["name"]] = s
-        out.append(Instance(r["name"], s["n"], s["port"], r["network_device"]))
+        out.append(Instance(r["name"], s["n"], s["port"], r["network_device"], r.get("router_name") or ""))
     removed = {name: s for name, s in state.items() if name not in new_state}
     return sorted(out, key=lambda i: i.n), new_state, removed
 
@@ -417,6 +429,8 @@ class Radio:
         service on the LAN is missing."""
         cmds = [["trel", "enable"], ["mdns", "localhostname", mdns_hostname(self.ctx.host, self.inst.name)],
                 ["mdns", "enable"], ["txpower", "6"]]
+        if self.inst.router_name:
+            cmds.append(["ba", "servicebasename", self.inst.router_name])
         if self.no_backbone:
             self.log.info("UDP port %d is taken, by the OpenThread Border Router app's border router or another "
                           "one on this host: this one is no Backbone Border Router", BACKBONE_PORT)
@@ -559,7 +573,7 @@ async def amain():
     opts = load_json(OPTIONS, {})
     radios, problems = check_radios(opts.get("radios") or [])
     for p in problems:
-        log.error("%s: left out", p)
+        log.error("%s", p)
     api = Api()
     info = api.supervisor("GET", "/addons/self/info")
     rest_address = info.get("ip_address") or "172.30.32.1"
