@@ -123,6 +123,21 @@ Restarting the app briefly restarts all of its border routers. The official app'
 
 Devices you set up on the *Configuration* tab instead are not synchronized. For those, set `restart_app` to the app's slug, for example `385788ac_extra_otbr`, and add the radio to the app's *Radios* yourself. That app's Documentation tab has the details.
 
+### Moving from another border router
+
+Maybe your Thread network ran on another border router before, for example a separate OTBR device or an earlier install of the OpenThread Border Router app. Home Assistant then keeps giving phones the Thread credentials of that old router. It does not switch to the new one by itself, even after you remove the old one. Adding a Matter device from an Android phone then fails with *Your device requires a Thread border router*. You can see it on the Thread page: none of your current border routers has the phone icon next to its name.
+
+Fix it once after the move:
+
+1. In Home Assistant, open **Settings → Devices & services → Thread → Configure**.
+2. Under your network, find the official app's border router. Its address below the name is `<host>-otbr.local.`, for example `homeassistant-otbr.local.`. Routers of the Extra Thread Border Routers app have the radio's name added, and they go away when you remove their radio.
+3. In that router's menu (⋮), choose *Use router for Android + iOS credentials*. The phone icon now appears next to its name.
+4. Give your phone the new credentials:
+   - **Android**: in the Home Assistant app, open **Settings → Companion app → Troubleshooting → Sync Thread credentials**. It should report *Added network from Home Assistant to this device* or *Updated network from Home Assistant on this device*.
+   - **iPhone**: on the same Thread page in the Home Assistant app, tap *Send credentials to phone*.
+
+Devices you already added keep working. Only adding new ones from a phone needs this.
+
 ### Example: Z-Wave stick
 
 ```yaml
@@ -234,4 +249,5 @@ To start other apps, the bridge needs the Supervisor role *manager*. That is why
 | `ConnectDevice: HTTP 401` | Wrong username or password, or the user lacks *FRITZ!Box Einstellungen*. |
 | `cannot listen on 172.30.32.1:…` | The address is wrong for your installation. Use `127.0.0.1` and an app on the host network, or check the address of the `hassio` network interface. |
 | `restart_app …: HTTP 404 …; not watching it` | No app with that slug is installed. Check the name in the address of the app's page. |
+| Adding a Matter device from an Android phone fails with *Your device requires a Thread border router* | Home Assistant still gives phones the credentials of your previous border router. See "Moving from another border router". |
 | The client app connects but gets no answers | The wrong `baud` for a UART bridge, the wrong `driver`, or another app connected to the same port. |
