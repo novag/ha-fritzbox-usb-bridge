@@ -427,10 +427,12 @@ class Radio:
     async def configure(self):
         """What the official app sets after otbr-agent starts, and the Backbone Border Router off if its
         service on the LAN is missing."""
-        cmds = [["trel", "enable"], ["mdns", "localhostname", mdns_hostname(self.ctx.host, self.inst.name)],
-                ["mdns", "enable"], ["txpower", "6"]]
+        cmds = [["trel", "enable"], ["mdns", "localhostname", mdns_hostname(self.ctx.host, self.inst.name)]]
         if self.inst.router_name:
+            # Before mDNS is on: once announced, the default name lingers in mDNS caches, and Home
+            # Assistant's Thread page may show it instead of this one.
             cmds.append(["ba", "servicebasename", self.inst.router_name])
+        cmds += [["mdns", "enable"], ["txpower", "6"]]
         if self.no_backbone:
             self.log.info("UDP port %d is taken, by the OpenThread Border Router app's border router or another "
                           "one on this host: this one is no Backbone Border Router", BACKBONE_PORT)

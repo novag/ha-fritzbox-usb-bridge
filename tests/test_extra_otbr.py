@@ -159,6 +159,8 @@ class Radios(unittest.TestCase):
             asyncio.run(r.configure())
             names = [c[2] for c in sent if c[:2] == ("ba", "servicebasename")]
             self.assertEqual(names, ["Garden house"] if expected else [])
+            if expected:    # named before mDNS announces the default name
+                self.assertLess(sent.index(("ba", "servicebasename", "Garden house")), sent.index(("mdns", "enable")))
 
     def test_mdns_hostname(self):
         self.assertEqual(X.mdns_hostname("homeassistant", "thread_2"), "homeassistant-otbr-thread-2")
