@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check a FRITZ!Box login for the AURA bridge, read-only: Digest auth on AURA SOAP and the web REST API.
+"""Check a FRITZ!Box login for the AURA bridge, read-only: Digest auth on AURA SOAP and the web interface.
 
 usage: check_box_login.py BOX < "user:password"   (e.g. piped from the cred file, never as an argument)
 
 1. ConnectDevice on a handle that does not exist: an authorised user gets a UPnP error for the handle,
    a wrong login or missing right gets HTTP 401/403 or a 6xx/8xx error. Nothing is connected.
-2. Web login (login_sid.lua v2), GET /api/v0/generic/aura, logout: shows the USB-Fernanschluss settings
+2. Web login (login_sid.lua v2, FRITZ!OS 7.24 or later), read via GET /api/v0/generic/aura
+   or the legacy /data.lua usbRemo form, then logout. Shows the USB-Fernanschluss settings
    that the bridge's automatic recovery toggles. Nothing is changed.
 """
 import os
@@ -40,10 +41,10 @@ def main():
     try:
         web.login()
         a = web.get_aura()
-        print("web API: login ok; USB-Fernanschluss settings:",
+        print(f"web interface: login ok ({web._aura_backend}); USB-Fernanschluss settings:",
               {k: a.get(k) for k in ("enabled", "aura4other", "aura4printer", "aura4storage", "status")})
     except Exception as e:  # noqa: BLE001 - report any failure of the check
-        print(f"web API: FAILED ({e.__class__.__name__}: {e})")
+        print(f"web interface: FAILED ({e.__class__.__name__}: {e})")
         ok = False
     finally:
         try:

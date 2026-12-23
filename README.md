@@ -1,6 +1,6 @@
 # FRITZ!Box USB Bridge for Home Assistant
 
-Use USB serial devices that are plugged into a **FRITZ!Box** from **Home Assistant**. Examples are a Thread radio for the OpenThread Border Router app, or a Z-Wave stick for the Z-Wave JS app. Zigbee sticks for ZHA and Zigbee2MQTT are supported too, but not tested yet.
+Use USB serial devices that are plugged into a **FRITZ!Box** from **Home Assistant**. Examples are a Thread radio for the OpenThread Border Router app, or a Z-Wave stick for the Z-Wave JS app. Zigbee sticks are supported too, and one has been tested with Zigbee2MQTT (see below).
 
 ![The app's web UI with two devices: a Thread radio for the OpenThread Border Router and a Z-Wave stick for Z-Wave JS, both working](docs/web-ui.png)
 
@@ -25,8 +25,9 @@ The bridge speaks the protocol of the FRITZ!Box feature *USB-Fernanschluss* (USB
 | 6660 Cable | 8.51 | nRF52840 Super Mini running OpenThread RCP firmware (USB, CDC-ACM) | Tested with default settings: the radio answers Spinel requests and scans all 16 channels, also after a reconnect. Not yet used with the OpenThread Border Router app |
 | 7530 | 8.25 | Aeotec Z-Stick 7 (Z-Wave 700 series, CP2102N), same LAN as Home Assistant | In use with the Z-Wave JS app since December 2026. An existing Z-Wave network moved over with all its devices |
 | 7530 | 8.25 | ESP32-C6 Super Mini running OpenThread RCP firmware, a second Thread radio | Tested in December 2026 with the Extra Thread Border Routers app, on the same box as the Z-Wave stick: joins the Thread network of the radio on the 6660 as a router |
+| 7490 | 7.63 | Sonoff ZBDongle-P (CC2652P, CP210x), same LAN as Home Assistant | Tested with Zigbee2MQTT in December 2026; existing Zigbee network working, legacy USB-Fernanschluss recovery tested successfully |
 
-Other combinations will probably work, but nobody has checked them yet. That includes every Zigbee stick: the bridge recognizes their protocols (EZSP, Z-Stack, deCONZ), and the setup follows the ZHA and Zigbee2MQTT documentation, but it has not run with a real one. It also includes every device with an FTDI or CH340/CH341 chip: those drivers follow the Linux kernel's and pass tests against a simulated chip, but have not met a real one yet. Reports are welcome, whether it worked or not.
+Other combinations will probably work, but nobody has checked them yet. That includes other Zigbee sticks and ZHA setups: the bridge recognizes their protocols (EZSP, Z-Stack, deCONZ), and the setup follows the ZHA and Zigbee2MQTT documentation. It also includes every device with an FTDI or CH340/CH341 chip: those drivers follow the Linux kernel's and pass tests against a simulated chip, but have not met a real one yet. Reports are welcome, whether it worked or not.
 
 ## Installation
 
@@ -49,11 +50,11 @@ The app runs on 64-bit Home Assistant OS and Supervised installations (aarch64, 
 - **One computer per device.** The FRITZ!Box gives each device to one computer at a time, and the bridge serves one client app per device.
 - **Latency.** Every USB transfer crosses the network.
   - Over a VPN, a USB request takes about one round trip; 40–50 ms in the tested setup.
-  - Thread and Z-Wave cope with that. Zigbee should too, since its protocols are built for slow serial links, but that is untested.
+  - Thread and Z-Wave cope with that. Zigbee has been tested on the same LAN; its behaviour over a VPN is untested.
   - Latency-critical or high-bandwidth devices may not.
 - **Recovery switches USB-Fernanschluss off and on.**
   - When a connection drops uncleanly, the FRITZ!Box never releases the device.
-  - The only way out is restarting its USB-Fernanschluss service. The bridge does that by itself, through the FRITZ!Box web API, at most once a minute.
+  - The only way out is restarting its USB-Fernanschluss service. The bridge does that by itself, through the FRITZ!Box web interface, at most once a minute. Recovery requires FRITZ!OS 7.24 or later; it uses the REST API where available and falls back to the legacy web form on older boxes.
   - Every other USB-Fernanschluss device on that box is disconnected for a few seconds when that happens.
 - **Takeover.** A device that another computer holds for more than 60 seconds is taken over the same way.
 - **A FRITZ!Box restart takes the devices away for a few minutes.** The bridge reconnects by itself.

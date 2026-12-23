@@ -56,6 +56,7 @@ def pbkdf2_sha256(password, salt, iterations, dklen=32):
 
 class FritzWeb:
     # FRITZ!OS 7.x exposes the USB settings through the older web UI form.
+    # Web recovery requires PBKDF2 login, available since FRITZ!OS 7.24.
     LEGACY_AURA_FIELDS = {
         "enabled": "isRemoteEnabled",
         "aura4other": "isOtherRemoteEnabled",
@@ -126,7 +127,7 @@ class FritzWeb:
             raise urllib.error.HTTPError(req.full_url, status, reason, {}, None)
         return answer
 
-    def _legacy_aura(self, fields=None):
+    def _legacy_aura(self, fields=None, verify=None):
         """Read or apply the complete legacy USB-Fernanschluss form."""
         if not self.sid:
             self.login()
@@ -136,19 +137,24 @@ class FritzWeb:
             form["apply"] = ""
         with urllib.request.urlopen(self.base + "/data.lua",
                                     data=urllib.parse.urlencode(form).encode(), timeout=self.timeout) as r:
-            response = json.loads(r.read().decode("utf-8", "replace"))
+            text = r.read().decode("utf-8", "replace")
+        try:
+            response = json.loads(text)
+        except ValueError as e:
+            raise RuntimeError("legacy USB-Fernanschluss response is not valid JSON") from e
         try:
             data = response["data"]
             if fields is not None and data.get("apply") != "ok":
-                raise RuntimeError("legacy USB-Fernanschluss settings were not applied")
+                raise RuntimeError(f"legacy USB-Fernanschluss settings were not applied (apply={data.get('apply')!r})")
             remote = data["usbRemote"]
             settings = {key: str(remote[name]) for key, name in self.LEGACY_AURA_FIELDS.items()}
         except (KeyError, TypeError, AttributeError) as e:
             raise RuntimeError("legacy USB-Fernanschluss response missing settings") from e
         if any(value not in ("0", "1") for value in settings.values()):
             raise RuntimeError("invalid legacy USB-Fernanschluss settings")
-        if fields is not None and settings != fields:
-            raise RuntimeError("legacy USB-Fernanschluss settings do not match the requested values")
+        # Dependent checkboxes may be reported differently while the master switch is off.
+        if verify and any(settings[key] != value for key, value in verify.items()):
+            raise RuntimeError(f"legacy USB-Fernanschluss settings do not match: sent {verify}, box reports {settings}")
         return settings
 
     def get_aura(self):
@@ -162,7 +168,10 @@ class FritzWeb:
         except urllib.error.HTTPError as e:
             if e.code not in (400, 404):
                 raise
-            settings = self._legacy_aura()
+            try:
+                settings = self._legacy_aura()
+            except Exception as legacy:
+                raise RuntimeError(f"REST API: HTTP {e.code}, legacy page: {legacy}") from e
             self._aura_backend = "legacy"
             return settings
         self._aura_backend = "rest"
@@ -176,10 +185,14 @@ class FritzWeb:
             if set(fields) - self.LEGACY_AURA_FIELDS.keys() or any(v not in ("0", "1") for v in fields.values()):
                 raise ValueError("invalid legacy USB-Fernanschluss fields")
             # Unlike the REST endpoint, the old form expects all four checkboxes.
-            # Read first so a partial update cannot overwrite the user's other choices.
-            settings = self._legacy_aura()
-            settings.update(fields)
-            return self._legacy_aura(settings)
+            # Read first for partial updates, but never require a read while the
+            # service is off if the caller already knows all four values.
+            if fields.keys() == self.LEGACY_AURA_FIELDS.keys():
+                settings = dict(fields)
+            else:
+                settings = self._legacy_aura()
+                settings.update(fields)
+            return self._legacy_aura(settings, verify=fields)
         return self.api("PUT", "generic/aura", fields)
 
 
@@ -206,17 +219,26 @@ def restart_aura(box, user, password, handle="65535", log=print, wait_device=60)
     try:
         before = web.get_aura()
         log(f"aura setting before: { {k: before.get(k) for k in ('enabled', 'aura4other', 'aura4printer', 'aura4storage', 'status')} }")
-        web.set_aura(enabled=0)
-        log("USB-Fernanschluss switched off")
-        for _ in range(20):
-            if not aura_alive(box, 2):
-                break
-            time.sleep(1)
-        time.sleep(2)
-        # keep the box's printer/storage choices; we only need "other devices"
+        # Keep the original printer/storage choices even if an off-state read
+        # reports different values. The enable write has all four fields.
         printer, storage = before.get("aura4printer", "0"), before.get("aura4storage", "0")
-        web.set_aura(enabled=1, aura4other=1, aura4printer=printer, aura4storage=storage)
-        log(f"USB-Fernanschluss switched on (other devices, printer={printer}, storage={storage})")
+        try:
+            try:
+                web.set_aura(enabled=0)
+                log("USB-Fernanschluss switched off")
+            except Exception as e:
+                # The write may have reached the box before the reply failed.
+                log(f"switching off reported an error ({e}), switching back on")
+            for _ in range(20):
+                if not aura_alive(box, 2):
+                    break
+                time.sleep(1)
+            time.sleep(2)
+        finally:
+            # Even an unexpected error during the wait must not prevent the
+            # attempt to switch USB-Fernanschluss back on.
+            web.set_aura(enabled=1, aura4other=1, aura4printer=printer, aura4storage=storage)
+            log(f"USB-Fernanschluss switched on (other devices, printer={printer}, storage={storage})")
     finally:
         web.logout()
     end = time.monotonic() + wait_device

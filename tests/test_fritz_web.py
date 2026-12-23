@@ -8,7 +8,7 @@ import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "aura_bridge"))
-from fritz_web import FritzWeb  # noqa: E402
+from fritz_web import FritzWeb, restart_aura  # noqa: E402
 
 
 class FritzWebAura(unittest.TestCase):
@@ -162,20 +162,129 @@ class FritzWebAura(unittest.TestCase):
                                                    keep_blank_values=True), expected)
 
     def test_legacy_incomplete_response_does_not_write(self):
-        with mock.patch.object(self.web, "api", side_effect=self.http_error(400)), \
-                mock.patch("fritz_web.urllib.request.urlopen",
-                           return_value=self.json_response({"data": {"usbRemote": {"isRemoteEnabled": "1"}}})) as urlopen:
+        self.web._aura_backend = "legacy"
+        with mock.patch("fritz_web.urllib.request.urlopen",
+                        return_value=self.json_response({"data": {"usbRemote": {"isRemoteEnabled": "1"}}})) as urlopen:
             with self.assertRaisesRegex(RuntimeError, "missing settings"):
                 self.web.set_aura(enabled=0)
         self.assertEqual(urlopen.call_count, 1)
         self.assertNotIn("apply", urllib.parse.parse_qs(urlopen.call_args.kwargs["data"].decode()))
 
+    def test_reports_both_errors_if_legacy_detection_fails(self):
+        for code in (400, 404):
+            with self.subTest(code=code):
+                with mock.patch.object(self.web, "api", side_effect=self.http_error(code)), \
+                        mock.patch.object(self.web, "_legacy_aura", side_effect=RuntimeError("missing settings")):
+                    with self.assertRaisesRegex(RuntimeError, f"REST API: HTTP {code}, legacy page: missing settings") as cm:
+                        self.web.get_aura()
+                self.assertEqual(cm.exception.__cause__.code, code)
+                self.assertIsNone(self.web._aura_backend)
+
+    def test_legacy_html_reply_has_readable_error(self):
+        self.web._aura_backend = "legacy"
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = b"<html>Login</html>"
+        with mock.patch("fritz_web.urllib.request.urlopen", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "not valid JSON"):
+                self.web.get_aura()
+
+    def test_legacy_partial_write_verifies_only_requested_fields(self):
+        self.web._aura_backend = "legacy"
+        # While switched off, the box may report other checkboxes differently.
+        off = dict(self.fields, enabled="0", aura4other="0", aura4printer="1", aura4storage="0")
+        with mock.patch("fritz_web.urllib.request.urlopen", side_effect=[
+            self.response(self.fields), self.response(off, apply=True),
+        ]) as urlopen:
+            self.assertEqual(self.web.set_aura(enabled=0), off)
+        sent = urllib.parse.parse_qs(urlopen.call_args.kwargs["data"].decode())
+        self.assertEqual(sent["isRemoteEnabled"], ["0"])
+        self.assertEqual(sent["isOtherRemoteEnabled"], ["1"])
+        self.assertEqual(sent["isPrinterRemoteEnabled"], ["0"])
+        self.assertEqual(sent["isStorageRemoteEnabled"], ["1"])
+
+    def test_legacy_full_write_needs_no_read(self):
+        self.web._aura_backend = "legacy"
+        with mock.patch("fritz_web.urllib.request.urlopen",
+                        return_value=self.response(self.fields, apply=True)) as urlopen:
+            self.assertEqual(self.web.set_aura(**self.fields), self.fields)
+        urlopen.assert_called_once()
+        sent = urllib.parse.parse_qs(urlopen.call_args.kwargs["data"].decode(), keep_blank_values=True)
+        self.assertIn("apply", sent)
+        for key, name in self.web.LEGACY_AURA_FIELDS.items():
+            self.assertEqual(sent[name], [self.fields[key]])
+
+    def test_legacy_full_write_detects_wrong_dependent_setting(self):
+        self.web._aura_backend = "legacy"
+        wrong = dict(self.fields, aura4printer="1")
+        with mock.patch("fritz_web.urllib.request.urlopen",
+                        return_value=self.response(wrong, apply=True)) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "do not match"):
+                self.web.set_aura(**self.fields)
+        urlopen.assert_called_once()
+
+    def test_recovery_reenables_after_off_reply_error(self):
+        # The first write is accepted but returns an old/stale state. Recovery
+        # must still send the full original printer/storage values and enable.
+        for printer, storage in (("0", "1"), ("1", "0"), ("0", "0")):
+            with self.subTest(printer=printer, storage=storage):
+                self.web._aura_backend = "legacy"
+                before = dict(self.fields, aura4printer=printer, aura4storage=storage)
+                with mock.patch("fritz_web.FritzWeb", return_value=self.web), \
+                        mock.patch.object(self.web, "logout") as logout, \
+                        mock.patch("fritz_web.aura_alive", return_value=False), \
+                        mock.patch("fritz_web.device_free", return_value=True), \
+                        mock.patch("fritz_web.time.sleep"), \
+                        mock.patch("fritz_web.urllib.request.urlopen", side_effect=[
+                            self.response(before), self.response(before),
+                            self.response(before, apply=True),  # stale off reply
+                            self.response(before, apply=True),  # full enable reply, no extra read
+                        ]) as urlopen:
+                    log = mock.Mock()
+                    self.assertTrue(restart_aura("192.0.2.1", "test", "test", log=log))
+                logout.assert_called_once_with()
+                self.assertEqual(urlopen.call_count, 4)
+                sent = urllib.parse.parse_qs(urlopen.call_args.kwargs["data"].decode(), keep_blank_values=True)
+                self.assertIn("apply", sent)
+                for key, name in self.web.LEGACY_AURA_FIELDS.items():
+                    self.assertEqual(sent[name], [before[key]])
+                self.assertTrue(any("switching off reported an error" in call.args[0] for call in log.call_args_list))
+
+    def test_recovery_reenables_even_when_wait_raises(self):
+        with mock.patch("fritz_web.FritzWeb", return_value=self.web), \
+                mock.patch.object(self.web, "get_aura", return_value=self.fields), \
+                mock.patch.object(self.web, "set_aura") as set_aura, \
+                mock.patch.object(self.web, "logout") as logout, \
+                mock.patch("fritz_web.aura_alive", side_effect=RuntimeError("unexpected health check failure")), \
+                mock.patch("fritz_web.device_free") as device_free:
+            with self.assertRaisesRegex(RuntimeError, "unexpected health check failure"):
+                restart_aura("192.0.2.1", "test", "test", log=mock.Mock())
+        self.assertEqual(set_aura.call_args_list, [
+            mock.call(enabled=0),
+            mock.call(enabled=1, aura4other=1, aura4printer="0", aura4storage="1"),
+        ])
+        logout.assert_called_once_with()
+        device_free.assert_not_called()
+
+    def test_recovery_does_not_report_success_when_enable_fails(self):
+        with mock.patch("fritz_web.FritzWeb", return_value=self.web), \
+                mock.patch.object(self.web, "get_aura", return_value=self.fields), \
+                mock.patch.object(self.web, "set_aura", side_effect=[None, RuntimeError("enable failed")]), \
+                mock.patch.object(self.web, "logout") as logout, \
+                mock.patch("fritz_web.aura_alive", return_value=False), \
+                mock.patch("fritz_web.time.sleep"), \
+                mock.patch("fritz_web.device_free") as device_free:
+            with self.assertRaisesRegex(RuntimeError, "enable failed"):
+                restart_aura("192.0.2.1", "test", "test", log=mock.Mock())
+        logout.assert_called_once_with()
+        device_free.assert_not_called()
+
     def test_legacy_apply_must_succeed(self):
         self.web._aura_backend = "legacy"
         with mock.patch("fritz_web.urllib.request.urlopen", side_effect=[
-            self.response(self.fields), self.response(self.fields),
+            self.response(self.fields),
+            self.json_response({"data": {"apply": "confirmation_required"}}),
         ]):
-            with self.assertRaisesRegex(RuntimeError, "not applied"):
+            with self.assertRaisesRegex(RuntimeError, "not applied.*confirmation_required"):
                 self.web.set_aura(enabled=0)
 
     def test_legacy_apply_must_return_requested_state(self):
