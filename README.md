@@ -1,6 +1,6 @@
 # FRITZ!Box USB Bridge for Home Assistant
 
-Use USB serial devices that are plugged into a **FRITZ!Box** from **Home Assistant**. Examples are a Thread radio for the OpenThread Border Router app, or a Z-Wave stick for the Z-Wave JS app. Zigbee sticks for ZHA and Zigbee2MQTT are supported too, but not tested yet.
+Use USB serial devices that are plugged into a **FRITZ!Box** from **Home Assistant**. Examples are a Thread radio for the OpenThread Border Router app, or a Z-Wave stick for the Z-Wave JS app. Zigbee sticks for ZHA and Zigbee2MQTT are supported too; so far, one stick has been tested, without paired devices.
 
 ![The app's web UI with two devices: a Thread radio for the OpenThread Border Router and a Z-Wave stick for Z-Wave JS, both working](docs/web-ui.png)
 
@@ -25,8 +25,11 @@ The bridge speaks the protocol of the FRITZ!Box feature *USB-Fernanschluss* (USB
 | 6660 Cable | 8.51 | nRF52840 Super Mini running OpenThread RCP firmware (USB, CDC-ACM) | Tested with default settings: the radio answers Spinel requests and scans all 16 channels, also after a reconnect. Not yet used with the OpenThread Border Router app |
 | 7530 | 8.25 | Aeotec Z-Stick 7 (Z-Wave 700 series, CP2102N), same LAN as Home Assistant | In use with the Z-Wave JS app since December 2026. An existing Z-Wave network moved over with all its devices |
 | 7530 | 8.25 | ESP32-C6 Super Mini running OpenThread RCP firmware, a second Thread radio | Tested in December 2026 with the Extra Thread Border Routers app, on the same box as the Z-Wave stick: joins the Thread network of the radio on the 6660 as a router |
+| 7580 | 7.30 | CP2102 USB-to-TTL adapter (`10c4:ea60`) with TX and RX connected | Tested in December 2026 over LAN: at 115200 baud, all data came back without losses |
+| 7580 | 7.30 | Sonoff ZBDongle-P (CP2102N, Z-Stack `2.7.1`) | Tested in December 2026 with Zigbee2MQTT and the ZHA library, both outside Home Assistant: they formed a new network, resumed it after a restart and switched joining on and off. Pairing a device is not tested yet |
+| 7580 | 7.30 | ESP32-CAM-MB (CH340, `1a86:7523`) | Tested in December 2026: the bridge connects and sets up the chip. A data transfer check is still missing |
 
-Other combinations will probably work, but nobody has checked them yet. That includes every Zigbee stick: the bridge recognizes their protocols (EZSP, Z-Stack, deCONZ), and the setup follows the ZHA and Zigbee2MQTT documentation, but it has not run with a real one. It also includes every device with an FTDI or CH340/CH341 chip: those drivers follow the Linux kernel's and pass tests against a simulated chip, but have not met a real one yet. Reports are welcome, whether it worked or not.
+Other combinations will probably work, but nobody has checked them yet. That includes Zigbee sticks in actual use: the bridge recognizes their protocols (EZSP, Z-Stack, deCONZ), and the setup follows the ZHA and Zigbee2MQTT documentation, but so far only one Z-Stack stick has run with them, without paired devices (see the table). It also includes every device with an FTDI chip: that driver follows the Linux kernel's and passes tests against a simulated chip, but has not met a real one yet. The CH340/CH341 driver has set up a real CH340, but a data transfer check is still missing. Reports are welcome, whether it worked or not.
 
 ## Installation
 
@@ -43,7 +46,7 @@ The app runs on 64-bit Home Assistant OS and Supervised installations (aarch64, 
 ## Limitations
 
 - **Supported devices.** Only USB serial devices that use bulk transfers with a CDC-ACM, Silicon Labs CP210x, FTDI or WCH CH340/CH341 chip. That covers ESP32 USB-Serial/JTAG, nRF52840 dongles, and many Z-Wave and Zigbee sticks.
-  - The FTDI and CH34x drivers are new and not tested yet with real hardware.
+  - The FTDI and CH34x drivers are new. FTDI is not tested yet with real hardware; for CH34x, only the setup of a real CH340 is.
   - PL2303 chips need a driver that the bridge does not have yet.
   - The FRITZ!Box does not offer USB storage, printers or audio this way.
 - **One computer per device.** The FRITZ!Box gives each device to one computer at a time, and the bridge serves one client app per device.
