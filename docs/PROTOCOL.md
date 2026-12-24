@@ -155,12 +155,30 @@ Seen in tests on FRITZ!OS 8.51:
 - **`DisconnectDevice` after such a drop hangs the box's AURA service.**
   - Port 2066 closes and SOAP calls stop answering.
   - `/aura.xml` still loads, because the web server is separate.
-- **Recovery.** In both cases the only remedy is switching USB-Fernanschluss off and on. Through the web API (FRITZ!OS 8.x) that works as follows:
+- **Recovery.** In both cases the only remedy is switching USB-Fernanschluss off and on. Web recovery requires PBKDF2 login (FRITZ!OS 7.24 or later). With the REST API (FRITZ!OS 8.x) that works as follows:
   1. Log in via `/login_sid.lua?version=2`, the PBKDF2 challenge.
-  2. `PUT /api/v0/generic/aura` with `{"enabled": "0"}`.
+  2. Read the current settings with `GET /api/v0/generic/aura`, then `PUT /api/v0/generic/aura` with `{"enabled": "0"}`.
   3. Wait until SOAP stops answering.
-  4. `PUT` with `{"enabled": "1", "aura4other": "1", …}`.
+  4. `PUT` with `{"enabled": "1", "aura4other": "1", …}`, preserving the original printer and storage settings.
   5. Then the device is offered again, free.
+
+  On FRITZ!OS 7.x, the REST endpoint may be absent. If the read returns HTTP 400 or 404
+  (including a REST error carrying that status in an HTTP 200 JSON response), the bridge uses
+  the legacy web form instead:
+
+  - POST to `/data.lua` with form fields `page=usbRemo`, `sid` and `sidRenew=true`;
+    read `data.usbRemote` from the JSON reply.
+  - The four fields are `isRemoteEnabled`, `isOtherRemoteEnabled`, `isPrinterRemoteEnabled`
+    and `isStorageRemoteEnabled`, each sent as `0` or `1`. A write includes all four plus
+    `apply=`; the bridge checks `data.apply` and the explicitly requested field values.
+  - Before turning the service off, save the original printer and storage flags. Always attempt
+    to switch it back on with the saved flags, even if the off reply reports an error, and do
+    not require another read while the service is off.
+
+  The legacy path was tested on a FRITZ!Box 7490 (7.63) and a 7580 (7.30); on the latter,
+  a disabled printer flag was also confirmed to remain disabled across a restart
+  ([test report](https://github.com/novag/ha-fritzbox-usb-bridge/pull/2#discussion_r5038638000)).
+  The 7580 test did not demonstrate clearing an already stuck device.
 
   The bridge does this at most once a minute, and only when the device is still bound to its own address (or held by another address for longer than `--steal-after`).
 - **Health checks must use SOAP.** TCP connections to port 2066 that send no HELLO stay parked on the box. Probing that port leaks connections.

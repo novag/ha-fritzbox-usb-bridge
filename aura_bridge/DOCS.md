@@ -217,7 +217,7 @@ docker exec $C python3 /app/spinel_probe.py 127.0.0.1:6638
 
 - **One client per device.** A new TCP client replaces the previous one. Do not point health checks at the ports.
 - **Device missing.** If the FRITZ!Box does not offer the device, for example because it is unplugged, the app keeps checking. It logs the reason once and then every 10 minutes, and connects as soon as the device appears.
-- **Automatic recovery.** If a connection drops uncleanly, the FRITZ!Box keeps the device assigned to Home Assistant and never releases it. Asking it to disconnect at that point would hang its USB service. So the app switches USB-Fernanschluss off and on through the FRITZ!Box web API instead, at most once a minute.
+- **Automatic recovery.** If a connection drops uncleanly, the FRITZ!Box keeps the device assigned to Home Assistant and never releases it. Asking it to disconnect at that point would hang its USB service. So the app switches USB-Fernanschluss off and on through the FRITZ!Box web interface instead, at most once a minute. Recovery requires FRITZ!OS 7.24 or later (PBKDF2 login) and uses the legacy web form if the REST endpoint is unavailable.
   - This briefly disconnects **every** USB-Fernanschluss device on that FRITZ!Box.
   - It keeps your printer and storage settings.
 - **Takeover.** If another computer holds the device for more than 60 seconds, the app takes it over the same way. This also covers the case where Home Assistant's own IP address has changed.
